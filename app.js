@@ -200,7 +200,12 @@
       var wb = new window.ExcelJS.Workbook();
       var ws = wb.addWorksheet("Presensi", { views: [{ state: "frozen", ySplit: 1 }] });
       var head = ["NO", "NAMA", "KELAS", "STATUS", "TANGGAL", "KETERANGAN"];
-      var data = rows.map(function (r, i) { return [i + 1, String(r.nama), String(r.kelas), String(r.status), tglPanjang(r.tanggal), ket(r)]; });
+      var no = 0, isNote = [];
+      var data = rows.map(function (r) {
+        isNote.push(!!r._catatan);
+        if (r._catatan) return ["", String(r.nama), String(r.kelas), String(r.status), tglPanjang(r.tanggal), String(r.keterangan)];
+        no++; return [no, String(r.nama), String(r.kelas), String(r.status), tglPanjang(r.tanggal), ket(r)];
+      });
       ws.addRow(head);
       data.forEach(function (d) { ws.addRow(d); });
 
@@ -220,6 +225,9 @@
           if (n === 1) {                                       // baris judul kolom berwarna
             cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF047857" } };
             cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 12 };
+          } else if (isNote[n - 2]) {                          // baris catatan hari (alasan tidak ada yang sholat)
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFEF3C7" } };
+            cell.font = { italic: true, bold: col === 2 || col === 4, color: { argb: "FF92400E" } };
           } else if (col === 4) {
             cell.font = { bold: true, color: { argb: WARNA[cell.value] || "FF000000" } };
           }
@@ -251,6 +259,26 @@
       });
     }
     return next();
+  }
+  // catatan harian (alasan tidak ada yang sholat) untuk rentang tanggal; gagal -> diabaikan
+  function fetchCatatan(dari, sampai) {
+    return sb.rpc("get_catatan_rentang", { p_dari: dari, p_sampai: sampai })
+      .then(function (r) { return r.error ? [] : (r.data || []); }).catch(function () { return []; });
+  }
+  // sisipkan baris catatan pada tanggal yang punya catatan.
+  // Tidak ada presensi sama sekali di tanggal itu -> "SEMUA SISWA / Tidak sholat"; ada presensi -> "CATATAN HARI INI / Info"
+  function gabungCatatan(rows, notes, allRows) {
+    if (!notes.length) return rows;
+    var map = {}, by = {}, has = {}, dates = {};
+    notes.forEach(function (n) { map[n.tanggal] = n.catatan; dates[n.tanggal] = 1; });
+    allRows.forEach(function (r) { has[r.tanggal] = true; });
+    rows.forEach(function (r) { (by[r.tanggal] = by[r.tanggal] || []).push(r); dates[r.tanggal] = 1; });
+    var out = [];
+    Object.keys(dates).sort().forEach(function (d) {
+      if (map[d]) out.push({ _catatan: true, tanggal: d, nama: has[d] ? "CATATAN HARI INI" : "SEMUA SISWA", kelas: "-", status: has[d] ? "Info" : "Tidak sholat", keterangan: map[d] });
+      out = out.concat(by[d] || []);
+    });
+    return out;
   }
   function pad(n) { return (n < 10 ? "0" : "") + n; }
   function scopeInfo(scope) {
@@ -284,7 +312,11 @@
       var btns = document.querySelectorAll("#unduhDlg .opt");
       btns.forEach(function (x) { x.disabled = true; });
       $("u-status").textContent = "Menyiapkan file…";
-      var job = scope === "hari" ? Promise.resolve(state.view.slice()) : fetchRange(info.dari, info.sampai).then(function (rows) { return rows.filter(passFilter); });
+      var dari = scope === "hari" ? state.tanggal : info.dari, sampai = scope === "hari" ? state.tanggal : info.sampai;
+      var data = scope === "hari"
+        ? Promise.resolve({ rows: state.view.slice(), all: state.all.slice() })
+        : fetchRange(info.dari, info.sampai).then(function (raw) { return { rows: raw.filter(passFilter), all: raw }; });
+      var job = Promise.all([data, fetchCatatan(dari, sampai)]).then(function (x) { return gabungCatatan(x[0].rows, x[1], x[0].all); });
       job.then(function (rows) {
         if (!rows.length) { $("u-status").textContent = "Tidak ada data pada periode & filter ini."; return; }
         return buatXlsx(rows, info.base).then(function () { $("u-status").textContent = ""; dlgU.close(); toast("File Excel diunduh (" + rows.length + " baris)"); });
