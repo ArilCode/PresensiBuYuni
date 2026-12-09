@@ -120,6 +120,9 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 .btn.opt[disabled]{opacity:.55}
 .toast{position:fixed;left:50%;bottom:calc(1.2rem + env(safe-area-inset-bottom));transform:translateX(-50%);background:#12261f;color:#fff;padding:.65rem 1.1rem;border-radius:999px;font-weight:600;font-size:.92rem;box-shadow:0 6px 20px rgba(0,0,0,.3);z-index:50;max-width:92vw;text-align:center}
 .small{font-size:.85rem}
+.pick{display:grid;grid-template-columns:1.4fr 1fr;gap:.7rem;margin:.6rem 0}
+.pick label{display:flex;flex-direction:column;font-size:.85rem;font-weight:600;gap:.25rem}
+#u-step2[hidden]{display:none}
 
 
 /* =====================================================================

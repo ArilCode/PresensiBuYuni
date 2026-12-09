@@ -281,8 +281,7 @@
     return out;
   }
   function pad(n) { return (n < 10 ? "0" : "") + n; }
-  function scopeInfo(scope) {
-    var p = state.tanggal.split("-"), y = +p[0], m = +p[1];
+  function scopeInfo(scope, y, m) {
     if (scope === "bulan") return { dari: y + "-" + pad(m) + "-01", sampai: y + "-" + pad(m) + "-" + pad(new Date(y, m, 0).getDate()), base: "Presensi_" + y + "-" + pad(m) };
     if (scope === "tahun") return { dari: y + "-01-01", sampai: y + "-12-31", base: "Presensi_" + y };
     return { base: "Presensi_" + state.tanggal };
@@ -294,36 +293,75 @@
   }
 
   var dlgU = $("unduhDlg");
+  var pilihBulan = $("u-pilih-bulan"), pilihTahun = $("u-pilih-tahun");
+  BULAN.forEach(function (n, i) { var o = el("option", "", n); o.value = String(i + 1); pilihBulan.appendChild(o); });
+
+  function isiTahun(pilih) {                                  // 2020 s/d tahun sekarang (+ tahun yang sedang dilihat)
+    var now = +todayWIB().slice(0, 4), lihat = +state.tanggal.slice(0, 4);
+    var max = Math.max(now, lihat), min = Math.min(2020, lihat);
+    pilihTahun.innerHTML = "";
+    for (var y = max; y >= min; y--) { var o = el("option", "", String(y)); o.value = String(y); pilihTahun.appendChild(o); }
+    pilihTahun.value = String(pilih);
+  }
+  function tampilLangkah(n) {
+    $("u-step1").hidden = n !== 1;
+    $("u-step2").hidden = n !== 2;
+    $("u-status").textContent = "";
+  }
+  function setBusy(busy) {
+    dlgU.querySelectorAll(".opt, #u-bulan-go, #u-bulan-back").forEach(function (x) { x.disabled = busy; });
+  }
+
+  // satu pintu untuk semua jenis unduhan
+  function jalankanUnduh(scope, info) {
+    setBusy(true);
+    $("u-status").textContent = "Menyiapkan file…";
+    var dari = scope === "hari" ? state.tanggal : info.dari, sampai = scope === "hari" ? state.tanggal : info.sampai;
+    var data = scope === "hari"
+      ? Promise.resolve({ rows: state.view.slice(), all: state.all.slice() })
+      : fetchRange(info.dari, info.sampai).then(function (raw) { return { rows: raw.filter(passFilter), all: raw }; });
+    var job = Promise.all([data, fetchCatatan(dari, sampai)]).then(function (x) { return gabungCatatan(x[0].rows, x[1], x[0].all); });
+    job.then(function (rows) {
+      if (!rows.length) { $("u-status").textContent = "Tidak ada data pada periode & filter ini."; return; }
+      return buatXlsx(rows, info.base).then(function () { $("u-status").textContent = ""; dlgU.close(); toast("File Excel diunduh (" + rows.length + " baris)"); });
+    }).catch(function () {
+      $("u-status").textContent = "Gagal membuat file. Periksa internet lalu coba lagi.";
+    }).then(function () { setBusy(false); });
+  }
+
   $("f-xlsx").addEventListener("click", function () {
     showError("");
     if (!sb) { showError("Web belum disambungkan ke database."); return; }
     var p = state.tanggal.split("-");
     $("u-hari").textContent = "📅 Per tanggal — " + tglPanjang(state.tanggal);
-    $("u-bulan").textContent = "🗓 Per bulan — " + BULAN[+p[1] - 1] + " " + p[0];
+    $("u-bulan").textContent = "🗓 Per bulan — pilih bulan…";
     $("u-tahun").textContent = "📆 Per tahun — " + p[0];
     $("u-filter").textContent = filterText();
-    $("u-status").textContent = "";
+    tampilLangkah(1);
+    setBusy(false);
     dlgU.showModal();
   });
   $("u-tutup").addEventListener("click", function () { dlgU.close(); });
+
   document.querySelectorAll("#unduhDlg .opt").forEach(function (b) {
     b.addEventListener("click", function () {
-      var scope = b.dataset.scope, info = scopeInfo(scope);
-      var btns = document.querySelectorAll("#unduhDlg .opt");
-      btns.forEach(function (x) { x.disabled = true; });
-      $("u-status").textContent = "Menyiapkan file…";
-      var dari = scope === "hari" ? state.tanggal : info.dari, sampai = scope === "hari" ? state.tanggal : info.sampai;
-      var data = scope === "hari"
-        ? Promise.resolve({ rows: state.view.slice(), all: state.all.slice() })
-        : fetchRange(info.dari, info.sampai).then(function (raw) { return { rows: raw.filter(passFilter), all: raw }; });
-      var job = Promise.all([data, fetchCatatan(dari, sampai)]).then(function (x) { return gabungCatatan(x[0].rows, x[1], x[0].all); });
-      job.then(function (rows) {
-        if (!rows.length) { $("u-status").textContent = "Tidak ada data pada periode & filter ini."; return; }
-        return buatXlsx(rows, info.base).then(function () { $("u-status").textContent = ""; dlgU.close(); toast("File Excel diunduh (" + rows.length + " baris)"); });
-      }).catch(function () {
-        $("u-status").textContent = "Gagal membuat file. Periksa internet lalu coba lagi.";
-      }).then(function () { btns.forEach(function (x) { x.disabled = false; }); });
+      var scope = b.dataset.scope;
+      if (scope === "bulan") {                                // per bulan: tanya dulu bulan & tahunnya
+        var p = state.tanggal.split("-");
+        isiTahun(+p[0]);
+        pilihBulan.value = String(+p[1]);
+        tampilLangkah(2);
+        pilihBulan.focus();
+        return;
+      }
+      jalankanUnduh(scope, scopeInfo(scope, +state.tanggal.slice(0, 4), +state.tanggal.slice(5, 7)));
     });
+  });
+  $("u-bulan-back").addEventListener("click", function () { tampilLangkah(1); });
+  $("u-bulan-go").addEventListener("click", function () {
+    var y = +pilihTahun.value, m = +pilihBulan.value;
+    if (!y || !m) { $("u-status").textContent = "Pilih bulan dan tahun dulu."; return; }
+    jalankanUnduh("bulan", scopeInfo("bulan", y, m));
   });
 
   // ---------- bagikan hasil filter ----------

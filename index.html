@@ -148,11 +148,33 @@
   <dialog id="unduhDlg">
     <h2>Unduh Excel</h2>
     <p class="muted small" id="u-filter"></p>
-    <div class="opts">
-      <button type="button" class="btn opt" data-scope="hari" id="u-hari"></button>
-      <button type="button" class="btn opt" data-scope="bulan" id="u-bulan"></button>
-      <button type="button" class="btn opt" data-scope="tahun" id="u-tahun"></button>
+
+    <!-- Langkah 1: pilih jenis unduhan -->
+    <div id="u-step1">
+      <div class="opts">
+        <button type="button" class="btn opt" data-scope="hari" id="u-hari"></button>
+        <button type="button" class="btn opt" data-scope="bulan" id="u-bulan">🗓 Per bulan — pilih bulan…</button>
+        <button type="button" class="btn opt" data-scope="tahun" id="u-tahun"></button>
+      </div>
     </div>
+
+    <!-- Langkah 2 (khusus per bulan): pilih bulan & tahun, baru unduh -->
+    <div id="u-step2" hidden>
+      <p><strong>Pilih bulan yang mau diunduh</strong></p>
+      <div class="pick">
+        <label>Bulan
+          <select id="u-pilih-bulan"></select>
+        </label>
+        <label>Tahun
+          <select id="u-pilih-tahun"></select>
+        </label>
+      </div>
+      <div class="opts">
+        <button type="button" class="btn primary" id="u-bulan-go">Unduh</button>
+        <button type="button" class="btn" id="u-bulan-back">← Kembali</button>
+      </div>
+    </div>
+
     <p id="u-status" class="muted small" role="status"></p>
     <div class="opts"><button type="button" class="btn" id="u-tutup">Tutup</button></div>
   </dialog>
